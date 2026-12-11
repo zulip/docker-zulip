@@ -4,6 +4,10 @@ This changelog tracks releases of the Zulip Server Docker image
 published to `ghcr.io/zulip/zulip-server`. The Helm chart has its
 own changelog at [helm/zulip/CHANGELOG.md](helm/zulip/CHANGELOG.md).
 
+## [13.5-0] - 2026-12-11
+
+- Update to Zulip Server 13.5.
+
 ## [13.4-0] - 2026-12-08
 
 - Update to Zulip Server 13.4.
