@@ -68,7 +68,7 @@ RUN \
     cp -rf /root/custom_zulip/* /root/zulip && \
     rm -rf /root/custom_zulip && \
     /root/zulip/scripts/setup/install --hostname="docker-zulip.local" --email="docker-zulip" \
-      --puppet-classes="zulip::profile::docker" --postgresql-version=14 && \
+      --puppet-classes="zulip::profile::docker" --postgresql-version=18 && \
     rm -f /etc/zulip/zulip-secrets.conf /etc/zulip/settings.py && \
     # Zulip checks for /.dockerenv (as RUNNING_IN_DOCKER) to tailor
     # error messages to this image's SETTING_* environment variables.
