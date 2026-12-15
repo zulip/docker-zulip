@@ -167,4 +167,15 @@ docker compose up --wait
 # table; gather them now, so that queries are not slow in the meantime.
 docker compose exec database vacuumdb --username zulip --all --analyze-only
 
+# The images on Docker Hub have a different search dictionary from the
+# ones on GHCR, which have the same one as Zulip installed without
+# Docker.  Search data stored with the old dictionary does not match
+# some words any more; queue every message to have it computed again,
+# which Zulip does in the background.
+if [[ "$old_image" != ghcr.io/* ]] && [[ "$new_image" == ghcr.io/* ]]; then
+    docker compose exec database psql --username zulip --quiet \
+        --command "INSERT INTO zulip.fts_update_log (message_id) SELECT id FROM zulip.zerver_message"
+    echo "The search data of all messages is being rebuilt in the background."
+fi
+
 echo "Old data from PostgreSQL $old_version is available in $old_volume"
