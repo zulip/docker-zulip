@@ -81,11 +81,13 @@ for details.
 | postgresql.auth.database                                           | string | `"zulip"`                      |             |
 | postgresql.auth.username                                           | string | `"zulip"`                      |             |
 | postgresql.enabled                                                 | bool   | `true`                         |             |
+| postgresql.image.registry                                          | string | `"ghcr.io"`                    |             |
 | postgresql.image.repository                                        | string | `"zulip/zulip-postgresql"`     |             |
-| postgresql.image.tag                                               | int    | `14`                           |             |
+| postgresql.image.tag                                               | int    | `18`                           |             |
 | postgresql.primary.containerSecurityContext.readOnlyRootFilesystem | bool   | `false`                        |             |
-| postgresql.primary.containerSecurityContext.runAsGroup             | int    | `70`                           |             |
-| postgresql.primary.containerSecurityContext.runAsUser              | int    | `70`                           |             |
+| postgresql.primary.containerSecurityContext.runAsGroup             | int    | `999`                          |             |
+| postgresql.primary.containerSecurityContext.runAsUser              | int    | `999`                          |             |
+| postgresql.primary.resourcesPreset                                 | string | `"small"`                      |             |
 | rabbitmq.auth.username                                             | string | `"zulip"`                      |             |
 | rabbitmq.enabled                                                   | bool   | `true`                         |             |
 | rabbitmq.image.repository                                          | string | `"bitnamilegacy/rabbitmq"`     |             |
@@ -135,7 +137,7 @@ options of the subcharts.
 
 For PostgreSQL the chart also uses the Bitnami chart to install it on the
 Kubernetes cluster. However, in this case we use Zulip's
-[zulip-postgresql](https://hub.docker.com/r/zulip/zulip-postgresql) docker
+[zulip-postgresql](https://github.com/zulip/docker-zulip/tree/main/postgresql) docker
 image, because it contains the Postgresql plugins that are needed to run Zulip.
 
 ## Requirements

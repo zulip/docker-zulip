@@ -40,6 +40,98 @@ helm upgrade zulip oci://ghcr.io/zulip/helm-charts/zulip \
     --version <new-version> -f values-local.yaml
 ```
 
+(helm-upgrading-postgresql)=
+
+## Upgrading PostgreSQL
+
+The bundled PostgreSQL subchart has moved from the
+`zulip/zulip-postgresql:14` image on Docker Hub to
+`ghcr.io/zulip/zulip-postgresql:18`, because PostgreSQL 14 is no
+longer supported by the PostgreSQL project. PostgreSQL cannot read the
+data directory of a different major version: after upgrading the
+chart, the PostgreSQL 18 pod will fail to start on a volume written by
+PostgreSQL 14, until the data has been moved by hand. Installations
+which set `postgresql.enabled: false` and use an external PostgreSQL
+server are not affected.
+
+To upgrade the chart without upgrading PostgreSQL yet, pin the old
+image in your values file, along with the user which PostgreSQL runs
+as in it:
+
+```yaml
+postgresql:
+  image:
+    registry: docker.io
+    tag: 14
+  primary:
+    containerSecurityContext:
+      runAsUser: 70
+      runAsGroup: 70
+```
+
+To move to PostgreSQL 18, dump the database, replace the PostgreSQL
+volume with an empty one, and restore the dump. Zulip is offline from
+the second step until the restore completes. These commands assume
+the release is named `zulip`, as in {doc}`helm-getting-started`.
+
+1. Take a database dump, note the name of the newest file, and copy
+   the dumps off the cluster:
+
+   ```bash
+   kubectl exec zulip-0 -c zulip -- /sbin/entrypoint.sh app:backup
+   kubectl exec zulip-0 -c zulip -- ls /data/backups/
+   kubectl cp zulip-0:/data/backups/ ./backups/ -c zulip
+   ```
+
+1. Stop Zulip and PostgreSQL, and delete the PostgreSQL volume. This
+   deletes the PostgreSQL 14 copy of your data; the dump from the
+   previous step is what you will restore from.
+
+   ```bash
+   kubectl scale statefulset zulip zulip-postgresql --replicas=0
+   kubectl delete pvc data-zulip-postgresql-0
+   ```
+
+1. Upgrade the chart, without the pin on the PostgreSQL image if you
+   added one, and start PostgreSQL and Zulip again. Zulip refuses to
+   start on an empty database when `/data` holds backups, so allow it
+   to for the restore with {ref}`allow-empty-database`:
+
+   ```bash
+   helm upgrade zulip oci://ghcr.io/zulip/helm-charts/zulip \
+       --version <new-version> -f values-local.yaml \
+       --set zulip.environment.ALLOW_EMPTY_DATABASE=True
+   kubectl scale statefulset zulip zulip-postgresql --replicas=1
+   kubectl rollout status statefulset/zulip-postgresql
+   kubectl rollout status statefulset/zulip
+   ```
+
+1. Restore the dump into the new database:
+
+   ```bash
+   kubectl exec zulip-0 -c zulip -- /sbin/entrypoint.sh app:restore <filename>
+   ```
+
+1. The new image has the same search dictionary as Zulip installed
+   without Docker, which differs from the one in the old image, so the
+   restored search data no longer matches some words. Queue every
+   message to have its search data rebuilt, which Zulip does in the
+   background:
+
+   ```bash
+   kubectl exec zulip-postgresql-0 -- psql -U zulip -c \
+       "INSERT INTO zulip.fts_update_log (message_id) SELECT id FROM zulip.zerver_message"
+   ```
+
+1. Upgrade once more without that setting, so that the check is
+   active again:
+
+   ```bash
+   helm upgrade zulip oci://ghcr.io/zulip/helm-charts/zulip \
+       --version <new-version> -f values-local.yaml
+   kubectl rollout status statefulset/zulip
+   ```
+
 ## Upgrading from chart 1.x to 2.0
 
 Chart 2.0 reshapes several values keys to match the Bitnami
