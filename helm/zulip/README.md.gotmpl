@@ -46,7 +46,7 @@ options of the subcharts.
 
 For PostgreSQL the chart also uses the Bitnami chart to install it on the
 Kubernetes cluster. However, in this case we use Zulip's
-[zulip-postgresql](https://hub.docker.com/r/zulip/zulip-postgresql) docker
+[zulip-postgresql](https://github.com/zulip/docker-zulip/tree/main/postgresql) docker
 image, because it contains the Postgresql plugins that are needed to run Zulip.
 
 {{ template "chart.requirementsSection" . }}

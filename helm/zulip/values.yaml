@@ -217,16 +217,22 @@ postgresql:
   enabled: true
   primary:
     containerSecurityContext:
-      # 70 is the standard uid/gid of the "postgres" user in Alpine, which is
-      # used as the base for zulip/zulip-postgresql
-      # https://github.com/docker-library/postgres/blob/23987751b63ce745bd27b1119ab29dc4a1ffd728/Dockerfile-alpine.template#L7
-      runAsUser: 70
-      runAsGroup: 70
+      # 999 is the uid/gid of the "postgres" user in the Debian-based
+      # official PostgreSQL image, which is the base of
+      # ghcr.io/zulip/zulip-postgresql.  The zulip/zulip-postgresql
+      # images for PostgreSQL 14 and earlier are based on Alpine,
+      # where it is 70.
+      runAsUser: 999
+      runAsGroup: 999
       readOnlyRootFilesystem: false
+    ## PostgreSQL 18 does not fit in the 192Mi memory limit of the
+    ## subchart's default "nano" preset, and is OOM-killed.
+    resourcesPreset: small
   ## We need to override the Postgresql image to get all the plugins Zulip needs
   image:
+    registry: ghcr.io
     repository: zulip/zulip-postgresql
-    tag: 14
+    tag: 18
   auth:
     username: zulip
     database: zulip
