@@ -32,7 +32,7 @@ snapshot taken at any time includes a database state from at most one
 and configuration also living under `/data`.
 
 The live PostgreSQL data directory lives in a separate volume
-(`postgresql-14` in the Compose deployment) and is _not_ safe to
+(`postgresql-18` in the Compose deployment) and is _not_ safe to
 snapshot directly while the database is running; the `app:backup`
 artifact is the consistent, restorable form.
 
