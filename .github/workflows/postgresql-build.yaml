@@ -1,0 +1,102 @@
+---
+name: Build and push images to ghcr.io/zulip/zulip-postgresql
+
+on:
+  schedule:
+    # Rebuild weekly, to pick up PostgreSQL minor releases and other
+    # fixes to the base image, and new PGroonga packages.
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/postgresql-build.yaml
+      - postgresql/**
+      # ZULIP_GIT_REF is read from here
+      - Dockerfile
+  # Pull requests build the image, but do not push it.
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/postgresql-build.yaml
+      - postgresql/**
+      - Dockerfile
+
+permissions: {}
+
+env:
+  PACKAGE_NAME: ghcr.io/zulip/zulip-postgresql
+
+jobs:
+  build:
+    if: github.repository_owner == 'zulip'
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each PostgreSQL major version is published as a rolling tag
+        # of that name.  Images for 14 and earlier are on Docker Hub,
+        # as zulip/zulip-postgresql, and are not rebuilt: before Zulip
+        # Server 12.0, the server relied on create-db.sql to create
+        # the "zulip" schema, which it no longer does.
+        postgresql:
+          - 18
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      # postgresql/Dockerfile takes files from zulip/zulip; use the
+      # same version of it as the zulip-server image is built from.
+      - name: Get the Zulip Server version
+        id: zulip
+        run: |
+          ref=$(sed -n 's/^ARG ZULIP_GIT_REF=//p' Dockerfile)
+          [ -n "$ref" ]
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4.1.0
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@650006c6eb7dba73a995cc03b0b2d7f5ca915bee # v4.2.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf # v7.2.0
+        with:
+          context: postgresql
+          platforms: linux/amd64,linux/arm64
+          pull: true
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ env.PACKAGE_NAME }}:${{ matrix.postgresql }}
+          build-args: |
+            POSTGRESQL_VERSION=${{ matrix.postgresql }}
+            ZULIP_GIT_REF=${{ steps.zulip.outputs.ref }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/zulip/docker-zulip
+            org.opencontainers.image.description=PostgreSQL ${{ matrix.postgresql }} for Zulip Server
+          annotations: |
+            index:org.opencontainers.image.source=https://github.com/zulip/docker-zulip
+            index:org.opencontainers.image.description=PostgreSQL ${{ matrix.postgresql }} for Zulip Server
+
+      - name: Inspect image
+        if: github.event_name != 'pull_request'
+        run: docker buildx imagetools inspect "${PACKAGE_NAME}:${POSTGRESQL_VERSION}"
+        env:
+          POSTGRESQL_VERSION: ${{ matrix.postgresql }}
