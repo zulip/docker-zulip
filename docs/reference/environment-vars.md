@@ -19,6 +19,25 @@ mapped to Zulip secrets, in `/etc/zulip/zulip-secrets.conf`.
 
 ## Specific settings
 
+(allow-empty-database)=
+
+### `ALLOW_EMPTY_DATABASE`
+
+On startup, the container refuses to run against a database which has
+never been set up if its `/data` volume has been used before. That
+combination means that an existing deployment has lost its database,
+which most often happens when a release which changes the PostgreSQL
+version is started without moving the data to the new version first.
+Starting anyway would set Zulip up as a fresh install.
+
+The container cannot see the old database, so it goes by what is in
+`/data`: the `.database-initialized` marker which it leaves there once
+the database is set up, a database backup in `/data/backups/`, or an
+uploaded file in `/data/uploads/`.
+
+Set this to True to start on the empty database regardless, for
+example to deliberately begin again. Defaults to False.
+
 (auto-backup-enabled)=
 
 ### `AUTO_BACKUP_ENABLED`

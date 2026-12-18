@@ -1,0 +1,10 @@
+---
+# Start on the previous PostgreSQL version and its volume; test.sh
+# then upgrades to the version in the top-level compose.yaml.
+services:
+  database:
+    image: "zulip/zulip-postgresql:14"
+    volumes: !override
+      - "postgresql-14:/var/lib/postgresql/data:rw"
+volumes:
+  postgresql-14:

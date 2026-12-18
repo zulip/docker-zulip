@@ -66,6 +66,7 @@ ZULIP_RUN_POST_SETUP_SCRIPTS="$(normalize_bool ZULIP_RUN_POST_SETUP_SCRIPTS True
 ZULIP_CUSTOM_SETTINGS="${ZULIP_CUSTOM_SETTINGS:-}"
 MANUAL_CONFIGURATION="$(normalize_bool MANUAL_CONFIGURATION)"
 LINK_SETTINGS_TO_DATA="$(normalize_bool LINK_SETTINGS_TO_DATA)"
+ALLOW_EMPTY_DATABASE="$(normalize_bool ALLOW_EMPTY_DATABASE)"
 
 # Auto backup settings
 AUTO_BACKUP_ENABLED="$(normalize_bool AUTO_BACKUP_ENABLED True)"
@@ -79,6 +80,7 @@ our_vars=(
     ZULIP_AUTH_BACKENDS
     ZULIP_RUN_POST_SETUP_SCRIPTS ZULIP_CUSTOM_SETTINGS
     MANUAL_CONFIGURATION LINK_SETTINGS_TO_DATA
+    ALLOW_EMPTY_DATABASE
     AUTO_BACKUP_ENABLED AUTO_BACKUP_INTERVAL
 )
 standard_vars=(
@@ -520,6 +522,66 @@ waitingForDatabase() {
         sleep 1
     done
 }
+# A database which has never been migrated, next to a data directory
+# which has been used before, is an existing deployment which has lost
+# its database -- most likely by starting a release which changes the
+# PostgreSQL version without moving the data to it.  Migrating it
+# would bring Zulip up as a fresh install, which looks like data loss
+# and hides what happened; refuse, and say how to get the data back.
+# `ALLOW_EMPTY_DATABASE=True` overrides.
+#
+# This container cannot see the old database, only its own data
+# directory.  That has been used before if it holds the marker which
+# initialConfiguration leaves once the database is set up, a database
+# backup, or an uploaded file; the last two recognize deployments
+# which predate the marker.
+refuseEmptyDatabase() {
+    if [ "$ALLOW_EMPTY_DATABASE" = "True" ]; then
+        return 0
+    fi
+    local EVIDENCE
+    if [ -e "$DATA_DIR/.database-initialized" ]; then
+        EVIDENCE="\"$DATA_DIR/.database-initialized\" exists"
+    elif [ -n "$(ls -A "$DATA_DIR/backups/" 2>/dev/null)" ]; then
+        EVIDENCE="\"$DATA_DIR/backups/\" holds database backups"
+    elif [ -n "$(find "$DATA_DIR/uploads/" -type f -print -quit 2>/dev/null)" ]; then
+        EVIDENCE="\"$DATA_DIR/uploads/\" holds uploaded files"
+    else
+        return 0
+    fi
+    local DB_HOST
+    DB_HOST=$(su zulip -c "/home/zulip/deployments/current/scripts/get-django-setting REMOTE_POSTGRES_HOST")
+    local DB_PORT
+    DB_PORT=$(su zulip -c "/home/zulip/deployments/current/scripts/get-django-setting REMOTE_POSTGRES_PORT")
+    local DB_USER
+    DB_USER=$(crudini --get /etc/zulip/zulip.conf postgresql database_user 2>/dev/null || echo zulip)
+    local DB_NAME
+    DB_NAME=$(crudini --get /etc/zulip/zulip.conf postgresql database_name 2>/dev/null || echo zulip)
+    local PGPASSWORD
+    PGPASSWORD="$(crudini --get /etc/zulip/zulip-secrets.conf secrets postgres_password)"
+    local MIGRATED
+    MIGRATED=$(PGPASSWORD="$PGPASSWORD" psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -tAc \
+        "SELECT count(*) FROM pg_catalog.pg_tables WHERE tablename = 'django_migrations'")
+    if [ "$MIGRATED" != "0" ]; then
+        return 0
+    fi
+    cat >&2 <<EOF
+ERROR: The database "$DB_NAME" on "$DB_HOST" is empty, but
+$EVIDENCE, so this is not a new installation.
+Refusing to start, since that would set Zulip up as a fresh install.
+
+  If you have upgraded to a release which changes the PostgreSQL version,
+  your data is still in the old PostgreSQL volume; move it across first:
+      https://zulip.readthedocs.io/projects/docker/en/latest/how-to/compose-upgrading.html#upgrading-postgresql
+      https://zulip.readthedocs.io/projects/docker/en/latest/how-to/helm-upgrading.html#upgrading-postgresql
+
+  If you are restoring a backup into a new database, restore it first:
+      https://zulip.readthedocs.io/projects/docker/en/latest/reference/app-commands.html#app-restore
+
+  To start with an empty database anyway, set ALLOW_EMPTY_DATABASE=True.
+EOF
+    exit 1
+}
 zulipMigration() {
     echo "Running new database migrations..."
     set +e
@@ -637,7 +699,9 @@ initialConfiguration() {
     echo "=== Begin Initial Configuration Phase ==="
     bootstrapEnvironment
     waitingForDatabase
+    refuseEmptyDatabase
     zulipMigration
+    touch "$DATA_DIR/.database-initialized"
     runPostSetupScripts
     echo "=== End Initial Configuration Phase ==="
 }

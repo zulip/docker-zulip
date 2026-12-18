@@ -1,110 +1,181 @@
 #!/usr/bin/env bash
 set -eux
+set -o pipefail
 
-new_version=14
-
-# Require the `yq` tool
-if ! command -v yq >/dev/null; then
-    echo "You must install the 'yq' tool to use this script."
-    exit 1
-fi
+# Copies the data of the "database" service into the PostgreSQL
+# version which the Docker Compose configuration asks for, and then
+# starts Zulip on it.  Run this in place of `docker compose up`, after
+# checking out a docker-zulip release which changes the PostgreSQL
+# version.  The data is copied into a new volume; the old volume is
+# left untouched.
 
 # Require docker compose 2.1.1 or higher, for `docker compose up --wait`
-docker_compose_version=$(docker compose --version --short)
+docker_compose_version=$(docker compose version --short)
 if [ "${docker_compose_version}" = "$(echo -e "2.1.0\n${docker_compose_version}" | sort -V | head -n1)" ]; then
     echo "Your docker compose is too old (${docker_compose_version}); upgrade to at least 2.1.1."
     exit 1
 fi
 
-image=$(yq ".services.database.image" docker-compose.yml)
-if [[ $image =~ ^zulip/zulip-postgresql:([0-9]+)$ ]]; then
-    old_version="${BASH_REMATCH[1]}"
-else
-    echo "Unexpected PostgreSQL image: $image"
-    exit 1
-fi
-
-volume_mount=$(yq ".services.database.volumes.0" docker-compose.yml)
-if [[ "$volume_mount" =~ ^([^:]+):/var/lib/postgresql/data:rw$ ]]; then
-    old_mountpoint="${BASH_REMATCH[1]}"
-else
-    echo "Unexpected volume mount: $volume_mount"
-    exit 1
-fi
-
-if [ "$new_version" -eq "$old_version" ]; then
-    echo "PostgreSQL image is already version $new_version!"
-    exit 1
-fi
-
-# Create a new volume for the data; scope it with the current
-# directory, like docker compose
-docker_compose_project="$(basename "$(pwd)")"
-new_volume="postgresql-$new_version"
-full_new_volume="${docker_compose_project}_${new_volume}"
-docker volume create "$full_new_volume"
-trap 'docker volume --force "$full_new_volume"' EXIT
-
-# Start a new PostgreSQL container of the right version to read in the
-# dumped database and write a new data dir on the new volume
-temp_container=$(
-    docker run -d \
-        -e POSTGRES_DB=zulip \
-        -e POSTGRES_USER=zulip \
-        -e POSTGRES_PASSWORD=zulip \
-        -v "$full_new_volume:/var/lib/postgresql/data:rw" \
-        --health-cmd 'psql -U zulip -c "select 1"' \
-        --health-interval 10s \
-        "zulip/zulip-postgresql:$new_version"
-)
-trap 'docker rm --force "$temp_container"; docker volume rm --force "$full_new_volume"' EXIT
-
-# Wait for the new PostgreSQL container to become available
-tries=0
-while [ "$(docker inspect --format='{{json .State.Health.Status}}' "$temp_container")" != '"healthy"' ]; do
-    tries=$((tries + 1))
-    if [ "$tries" -gt 5 ]; then
-        echo "PostgreSQL $new_version container failed to start!"
-        exit 1
+# Images for PostgreSQL 14 and earlier are zulip/zulip-postgresql on
+# Docker Hub; later ones are ghcr.io/zulip/zulip-postgresql.
+postgresql_version() {
+    if [[ "$1" =~ ^(ghcr\.io/)?zulip/zulip-postgresql:([0-9]+)$ ]]; then
+        echo "${BASH_REMATCH[2]}"
+    else
+        echo "Unexpected PostgreSQL image: $1" >&2
+        return 1
     fi
-    sleep 10
-done
+}
 
-# Ensure database is running
-docker compose up --wait database
+# Prints the volume (or host directory) which holds the PostgreSQL
+# data of a container.  PostgreSQL 18 and later images keep their data
+# under /var/lib/postgresql; earlier ones in /var/lib/postgresql/data.
+data_volume() {
+    docker inspect "$1" --format \
+        '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql" "/var/lib/postgresql/data"}}{{or .Name .Source}}{{end}}{{end}}'
+}
 
-# Stop the zulip processes which talk to the database
-zulip_is_running=$(docker compose ps --filter status=running --services | grep zulip || true)
-if [ -n "$zulip_is_running" ]; then
-    docker compose stop zulip
+# The PostgreSQL images briefly run a server during their first-boot
+# setup, which only listens on a socket; checking over TCP waits for
+# the real server.
+wait_for_postgresql() {
+    local tries=0
+    until docker exec "$1" pg_isready --host 127.0.0.1 --username zulip; do
+        tries=$((tries + 1))
+        if [ "$tries" -gt 30 ]; then
+            docker logs --tail 20 "$1"
+            echo "PostgreSQL failed to start!"
+            return 1
+        fi
+        sleep 2
+    done
+}
+
+zulip_table_count() {
+    docker exec "$1" psql --username zulip --tuples-only --no-align \
+        --command "SELECT count(*) FROM pg_tables WHERE schemaname = 'zulip'"
+}
+
+# The new version is the one in the Docker Compose configuration.
+new_image=$(docker compose config --images database)
+new_version=$(postgresql_version "$new_image")
+
+# The old version is the one of the existing database container, which
+# was created from the previous configuration.
+old_container=$(docker compose ps --all --quiet database)
+if [ "$(echo "$old_container" | grep -c .)" -ne 1 ]; then
+    echo "Expected exactly one existing database container."
+    echo "Check out the docker-zulip release you are upgrading from, run"
+    echo "'docker compose up -d', and then start this upgrade again."
+    exit 1
 fi
+old_image=$(docker inspect "$old_container" --format '{{.Config.Image}}')
+old_version=$(postgresql_version "$old_image")
+old_volume=$(data_volume "$old_container")
+
+if [ "$old_version" -ge "$new_version" ]; then
+    echo "The database is already on PostgreSQL $old_version; nothing to upgrade to $new_version."
+    exit 1
+fi
+
+# Start a second database container from the new configuration,
+# alongside the existing one.  Docker Compose creates its volume, and
+# initializes it with the configured password.
+new_container=$(docker compose run --detach --no-deps database | tail -n1)
+new_volume=""
+load_log=""
+cleanup() {
+    docker rm --force "$new_container"
+    if [ -n "$load_log" ]; then
+        rm -f "$load_log"
+    fi
+    if docker volume inspect "$new_volume" >/dev/null 2>&1; then
+        docker volume rm "$new_volume"
+    elif [ -n "$new_volume" ]; then
+        echo "Empty the directory $new_volume before running this script again."
+    fi
+    echo "The upgrade to PostgreSQL $new_version did not complete; your PostgreSQL $old_version data is unchanged."
+    echo "To go back, check out the docker-zulip release you were running, and run 'docker compose up -d'."
+}
+trap cleanup EXIT
+wait_for_postgresql "$new_container"
+
+if [ "$(zulip_table_count "$new_container")" -ne 0 ]; then
+    echo "The PostgreSQL $new_version volume already holds a Zulip database; refusing to overwrite it."
+    exit 1
+fi
+# The volume (or host directory) holds nothing but what this script
+# puts there, so it is safe to remove if a later step fails.
+new_volume=$(data_volume "$new_container")
+
+# Stop the zulip processes which talk to the database; this begins
+# the downtime
+docker compose stop zulip
+
+# Ensure the old database is running
+docker start "$old_container"
+wait_for_postgresql "$old_container"
 
 # Transfer the data to the new container
-docker compose exec database pg_dumpall -U zulip \
-    | docker exec -i "$temp_container" psql -U zulip
+load_log=$(mktemp)
+docker exec "$old_container" pg_dumpall --username zulip \
+    | docker exec --interactive "$new_container" psql --username zulip --quiet \
+        >/dev/null 2>"$load_log"
+# psql continues after errors.  The role and the database exist already
+# in the new container, so only these two errors are expected.
+if grep -E 'ERROR:|FATAL:' "$load_log" \
+    | grep -v -e 'role "zulip" already exists' -e 'database "zulip" already exists'; then
+    echo "Loading the data into PostgreSQL $new_version failed with the errors above."
+    exit 1
+fi
+rm "$load_log"
+load_log=""
 
-if [ "$old_version" -eq "10" ]; then
-    # Upgrade MD5 password to SCRAM-SHA-256.  We escape all 's by doubling them.
-    database_password=$(yq .services.database.environment.POSTGRES_PASSWORD docker-compose.yml \
-        | perl -pe "s/'/''/g")
-    echo "ALTER USER zulip WITH PASSWORD '$database_password';" \
-        | docker exec -i "$temp_container" psql -U zulip
+# An error could also have ended the dump early; check that the tables arrived
+if [ "$(zulip_table_count "$old_container")" -ne "$(zulip_table_count "$new_container")" ]; then
+    echo "The PostgreSQL $new_version database does not have the same tables as the PostgreSQL $old_version one!"
+    exit 1
 fi
 
-# Stop the running database
+# PostgreSQL 13 and earlier stored the password as an MD5 hash by
+# default, and the dump carries that hash across; PostgreSQL 14 and
+# later do not accept it for logins.  Set the password again, from the
+# configured secret, so that it is stored as SCRAM-SHA-256.
+password_is_md5=$(docker exec "$new_container" psql --username zulip --tuples-only --no-align \
+    --command "SELECT rolpassword LIKE 'md5%' FROM pg_authid WHERE rolname = 'zulip'")
+if [ "$password_is_md5" = "t" ]; then
+    # psql runs the command in backticks inside the container, so
+    # the password is in no process arguments.
+    docker exec --interactive "$new_container" psql --username zulip --quiet --set ON_ERROR_STOP=1 <<'EOF'
+\set password `if [ -n "${POSTGRES_PASSWORD_FILE:-}" ]; then cat "$POSTGRES_PASSWORD_FILE"; else printf %s "$POSTGRES_PASSWORD"; fi`
+ALTER ROLE zulip PASSWORD :'password';
+EOF
+fi
+
+# Stop the new PostgreSQL container, leaving its volume
+docker stop "$new_container"
+docker rm "$new_container"
+trap - EXIT
+
+# Remove the old database container, leaving its volume
 docker compose rm --force --stop database
 
-# Stop the temporary PostgreSQL container
-docker stop "$temp_container"
-docker rm "$temp_container"
-trap '' EXIT
-
-# Update the docker-compose.yml file for the new version and data path
-IMAGE="zulip/zulip-postgresql:$new_version" yq -i '.services.database.image = strenv(IMAGE)' docker-compose.yml
-VOLUME="$new_volume:/var/lib/postgresql/data:rw" yq -i '.services.database.volumes.0 = strenv(VOLUME)' docker-compose.yml
-VOLUME="$new_volume" yq -i 'with(.volumes.[strenv(VOLUME)]; . = "" | . tag="!!null")' docker-compose.yml
-
-# Restart zulip, and the new database container
+# Start zulip, and the database container on the new volume
 docker compose up --wait
 
-echo "Old data from PostgreSQL $old_version is available in $old_mountpoint"
+# Loaded data has no planner statistics until autovacuum gets to each
+# table; gather them now, so that queries are not slow in the meantime.
+docker compose exec database vacuumdb --username zulip --all --analyze-only
+
+# The images on Docker Hub have a different search dictionary from the
+# ones on GHCR, which have the same one as Zulip installed without
+# Docker.  Search data stored with the old dictionary does not match
+# some words any more; queue every message to have it computed again,
+# which Zulip does in the background.
+if [[ "$old_image" != ghcr.io/* ]] && [[ "$new_image" == ghcr.io/* ]]; then
+    docker compose exec database psql --username zulip --quiet \
+        --command "INSERT INTO zulip.fts_update_log (message_id) SELECT id FROM zulip.zerver_message"
+    echo "The search data of all messages is being rebuilt in the background."
+fi
+
+echo "Old data from PostgreSQL $old_version is available in $old_volume"

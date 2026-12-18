@@ -1,7 +1,7 @@
 ---
 services:
   database:
-    image: "zulip/zulip-postgresql:14"
+    image: "ghcr.io/zulip/zulip-postgresql:18"
     restart: unless-stopped
     secrets:
       - zulip__postgres_password
@@ -10,7 +10,7 @@ services:
       POSTGRES_USER: "zulip"
       POSTGRES_PASSWORD_FILE: /run/secrets/zulip__postgres_password
     volumes:
-      - "postgresql-14:/var/lib/postgresql/data:rw"
+      - "postgresql-18:/var/lib/postgresql:rw"
     attach: false
   memcached:
     image: "memcached:alpine"
@@ -107,6 +107,6 @@ services:
       - redis
 volumes:
   zulip:
-  postgresql-14:
+  postgresql-18:
   rabbitmq:
   redis:
