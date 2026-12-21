@@ -91,6 +91,13 @@ volume (`postgresql-18`) and leaving the old one untouched. The image
 has moved as well, from `zulip/zulip-postgresql` on Docker Hub to
 `ghcr.io/zulip/zulip-postgresql`.
 
+This is only needed for a new major version of PostgreSQL. Minor
+releases (18.7 to 18.8, for example) need no extra step: the
+`ghcr.io/zulip/zulip-postgresql:18` image is rebuilt every week with
+the newest minor release, and the usual `docker compose pull` and
+`docker compose up -d` move the `database` service to it, on the same
+volume.
+
 :::{warning}
 Starting the new release with `docker compose up -d` before running
 `upgrade-postgresql` starts PostgreSQL 18 on a new, empty volume. Zulip
