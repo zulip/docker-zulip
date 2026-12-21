@@ -27,10 +27,10 @@ pre-existing external services instead.
 
 1. Default Zulip uses PostgreSQL's built-in full-text search and needs
    no extensions, but search quality depends on the dictionary files
-   the server has available for stemming. The `zulip/zulip-postgresql`
-   image bundles a useful set; managed-database providers (e.g.,
-   Amazon RDS) often don't ship those dictionaries and produce
-   lower-quality results. To enable
+   the server has available for stemming. The
+   `ghcr.io/zulip/zulip-postgresql` image bundles a useful set;
+   managed-database providers (e.g., Amazon RDS) often don't ship
+   those dictionaries and produce lower-quality results. To enable
    {doc}`PGroonga <zulip:subsystems/full-text-search>` for
    multi-language full-text search, the external server needs the
    `pgroonga` extension available.
