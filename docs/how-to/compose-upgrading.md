@@ -169,8 +169,9 @@ The script reads the old location from the running `database`
 container, so it does not need to stay in the file.
 
 If the script fails, it leaves your existing data as it was, and
-removes the new volume (or asks you to empty the new directory). To go back to the release you were running,
-check it out again and run `docker compose up -d`.
+removes the new volume (or asks you to empty the new directory). To go
+back to the release you were running, check it out again and run
+`docker compose up -d`.
 
 ### Postponing the PostgreSQL upgrade
 
