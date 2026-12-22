@@ -582,6 +582,54 @@ Refusing to start, since that would set Zulip up as a fresh install.
 EOF
     exit 1
 }
+# Prints the major version of the PostgreSQL server, e.g. "18".
+postgresqlVersion() {
+    local DB_HOST
+    DB_HOST=$(su zulip -c "/home/zulip/deployments/current/scripts/get-django-setting REMOTE_POSTGRES_HOST")
+    local DB_PORT
+    DB_PORT=$(su zulip -c "/home/zulip/deployments/current/scripts/get-django-setting REMOTE_POSTGRES_PORT")
+    local DB_USER
+    DB_USER=$(crudini --get /etc/zulip/zulip.conf postgresql database_user 2>/dev/null || echo zulip)
+    local DB_NAME
+    DB_NAME=$(crudini --get /etc/zulip/zulip.conf postgresql database_name 2>/dev/null || echo zulip)
+    local PGPASSWORD
+    PGPASSWORD="$(crudini --get /etc/zulip/zulip-secrets.conf secrets postgres_password)"
+    local VERSION_NUM
+    VERSION_NUM=$(PGPASSWORD="$PGPASSWORD" psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -tAc "SHOW server_version_num")
+    echo $((VERSION_NUM / 10000))
+}
+# Moving to a new PostgreSQL version leaves the old database behind,
+# and a configuration which still, or again, points at it would start
+# Zulip without anything from after the move.  That looks like data
+# loss, and new messages would end up in the wrong database; refuse.
+# The version which this data directory was last used with is in the
+# marker which initialConfiguration leaves.
+refuseOlderDatabase() {
+    local PREVIOUS_VERSION
+    PREVIOUS_VERSION=$(cat "$DATA_DIR/.database-initialized" 2>/dev/null || true)
+    if ! [[ "$PREVIOUS_VERSION" =~ ^[0-9]+$ ]]; then
+        return 0
+    fi
+    local VERSION
+    VERSION=$(postgresqlVersion)
+    if [ "$VERSION" -ge "$PREVIOUS_VERSION" ]; then
+        return 0
+    fi
+    cat >&2 <<EOF
+ERROR: The database is on PostgreSQL $VERSION, but this installation has
+been running on PostgreSQL $PREVIOUS_VERSION.
+Refusing to start, since this is most likely the old database from
+before the move, which has none of the messages sent since.
+
+  Check the PostgreSQL version which your configuration asks for:
+      https://zulip.readthedocs.io/projects/docker/en/latest/how-to/compose-upgrading.html#upgrading-postgresql
+      https://zulip.readthedocs.io/projects/docker/en/latest/how-to/helm-upgrading.html#upgrading-postgresql
+
+  If you have moved your data to PostgreSQL $VERSION on purpose, remove
+  "$DATA_DIR/.database-initialized", and start again.
+EOF
+    exit 1
+}
 zulipMigration() {
     echo "Running new database migrations..."
     set +e
@@ -700,8 +748,11 @@ initialConfiguration() {
     bootstrapEnvironment
     waitingForDatabase
     refuseEmptyDatabase
+    refuseOlderDatabase
     zulipMigration
-    touch "$DATA_DIR/.database-initialized"
+    local POSTGRESQL_VERSION
+    POSTGRESQL_VERSION=$(postgresqlVersion)
+    echo "$POSTGRESQL_VERSION" >"$DATA_DIR/.database-initialized"
     runPostSetupScripts
     echo "=== End Initial Configuration Phase ==="
 }

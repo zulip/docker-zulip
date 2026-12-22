@@ -8,17 +8,17 @@ same.
 
 ## Top-level structure
 
-| Path                          | Purpose                                                                                                                         | Created by                   |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| `/data/backups/`              | Database dumps from {doc}`app:backup <app-commands>` and the auto-backup cron job                                               | First boot                   |
-| `/data/uploads/`              | User-uploaded files (avatars, attachments) when the local upload backend is in use                                              | First boot                   |
-| `/data/certs/self-signed/`    | Self-signed certificate and key when `CERTIFICATES=self-signed`                                                                 | The cert configuration phase |
-| `/data/certs/letsencrypt/`    | Let's Encrypt account, certificate, and renewal config when `CERTIFICATES=certbot`                                              | The cert configuration phase |
-| `/data/certs/manual/`         | Operator-supplied certificate (`zulip.combined-chain.crt`) and key (`zulip.key`) when `CERTIFICATES=manual`                     | Operator                     |
-| `/data/etc-zulip/`            | Mirror of `/etc/zulip/` (settings, secrets) when {ref}`link-settings-to-data` is set                                            | First boot, if enabled       |
-| `/data/zulip-secrets.conf`    | `zulip-secrets.conf` when {ref}`link-settings-to-data` is _not_ set; symlinked into `/etc/zulip/`                               | First boot                   |
-| `/data/post-setup.d/`         | Operator-supplied scripts run after each boot's setup phase, see {ref}`zulip-run-post-setup-scripts`                            | Operator                     |
-| `/data/.database-initialized` | Marks that the database has been set up, so that an empty database is recognized as a lost one; see {ref}`allow-empty-database` | First successful boot        |
+| Path                          | Purpose                                                                                                                                                         | Created by                   |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| `/data/backups/`              | Database dumps from {doc}`app:backup <app-commands>` and the auto-backup cron job                                                                               | First boot                   |
+| `/data/uploads/`              | User-uploaded files (avatars, attachments) when the local upload backend is in use                                                                              | First boot                   |
+| `/data/certs/self-signed/`    | Self-signed certificate and key when `CERTIFICATES=self-signed`                                                                                                 | The cert configuration phase |
+| `/data/certs/letsencrypt/`    | Let's Encrypt account, certificate, and renewal config when `CERTIFICATES=certbot`                                                                              | The cert configuration phase |
+| `/data/certs/manual/`         | Operator-supplied certificate (`zulip.combined-chain.crt`) and key (`zulip.key`) when `CERTIFICATES=manual`                                                     | Operator                     |
+| `/data/etc-zulip/`            | Mirror of `/etc/zulip/` (settings, secrets) when {ref}`link-settings-to-data` is set                                                                            | First boot, if enabled       |
+| `/data/zulip-secrets.conf`    | `zulip-secrets.conf` when {ref}`link-settings-to-data` is _not_ set; symlinked into `/etc/zulip/`                                                               | First boot                   |
+| `/data/post-setup.d/`         | Operator-supplied scripts run after each boot's setup phase, see {ref}`zulip-run-post-setup-scripts`                                                            | Operator                     |
+| `/data/.database-initialized` | Marks that the database has been set up, and on which PostgreSQL version, so that a lost or an outdated database is recognized; see {ref}`allow-empty-database` | Each successful boot         |
 
 ## Backup model
 

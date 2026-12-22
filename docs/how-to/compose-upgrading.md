@@ -224,6 +224,23 @@ docker volume ls --filter name=postgresql-18
 docker volume rm <new-volume>
 ```
 
+### Recovering from starting on the old database
+
+After the upgrade, the old volume still holds your data as it was
+before. If your configuration points at it again, the `zulip`
+container exits with an error about the PostgreSQL version, rather
+than run without the messages which were sent since. Correct the
+configuration, and run `docker compose up -d`.
+
+If you have moved your data to an older version of PostgreSQL on
+purpose, remove the file in which Zulip keeps track of the version
+first:
+
+```bash
+docker compose run --rm --no-deps --entrypoint rm zulip \
+  /data/.database-initialized
+```
+
 ## Upgrading from a Git repository
 
 You can build the image yourself from a specific Zulip git ref —
