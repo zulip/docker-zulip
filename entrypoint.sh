@@ -842,7 +842,27 @@ EOF
         fi
     fi
 
-    PGPASSWORD="$PGPASSWORD" pg_restore -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" --clean --if-exists "$DATA_DIR/backups/$BACKUP_FILE"
+    # pg_restore 17 and later sets transaction_timeout, which servers
+    # before PostgreSQL 17 do not have.  It ignores the error and
+    # restores everything, but then exits with a failure.  Accept that
+    # one error, if it is the only one.
+    local RESTORE_STATUS=0
+    local RESTORE_ERRORS
+    RESTORE_ERRORS=$(mktemp)
+    PGPASSWORD="$PGPASSWORD" pg_restore -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" --clean --if-exists "$DATA_DIR/backups/$BACKUP_FILE" \
+        2>"$RESTORE_ERRORS" || RESTORE_STATUS=$?
+    if [ "$RESTORE_STATUS" -ne 0 ] \
+        && grep -q 'unrecognized configuration parameter "transaction_timeout"' "$RESTORE_ERRORS" \
+        && grep -q 'errors ignored on restore: 1$' "$RESTORE_ERRORS"; then
+        RESTORE_STATUS=0
+    else
+        cat "$RESTORE_ERRORS" >&2
+    fi
+    rm "$RESTORE_ERRORS"
+    if [ "$RESTORE_STATUS" -ne 0 ]; then
+        echo "Restore process failed. Exiting."
+        exit 1
+    fi
 
     echo "Restore process succeeded. Exiting."
     exit 0
