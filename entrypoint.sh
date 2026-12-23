@@ -524,10 +524,10 @@ waitingForDatabase() {
 }
 # A database which has never been migrated, next to a data directory
 # which has been used before, is an existing deployment which has lost
-# its database -- most likely by starting a release which changes the
-# PostgreSQL version without moving the data to it.  Migrating it
-# would bring Zulip up as a fresh install, which looks like data loss
-# and hides what happened; refuse, and say how to get the data back.
+# its database -- most likely by changing the PostgreSQL version
+# without moving the data to it.  Migrating it would bring Zulip up as
+# a fresh install, which looks like data loss and hides what happened;
+# refuse, and say how to get the data back.
 # `ALLOW_EMPTY_DATABASE=True` overrides.
 #
 # This container cannot see the old database, only its own data
@@ -570,8 +570,8 @@ ERROR: The database "$DB_NAME" on "$DB_HOST" is empty, but
 $EVIDENCE, so this is not a new installation.
 Refusing to start, since that would set Zulip up as a fresh install.
 
-  If you have upgraded to a release which changes the PostgreSQL version,
-  your data is still in the old PostgreSQL volume; move it across first:
+  If you have changed the PostgreSQL version, your data is still in the
+  old PostgreSQL volume; move it across first:
       https://zulip.readthedocs.io/projects/docker/en/latest/how-to/compose-upgrading.html#upgrading-postgresql
       https://zulip.readthedocs.io/projects/docker/en/latest/how-to/helm-upgrading.html#upgrading-postgresql
 
@@ -621,7 +621,8 @@ been running on PostgreSQL $PREVIOUS_VERSION.
 Refusing to start, since this is most likely the old database from
 before the move, which has none of the messages sent since.
 
-  Check the PostgreSQL version which your configuration asks for:
+  Check the PostgreSQL version which your configuration asks for; with
+  Docker Compose, that is ZULIP_POSTGRESQL_VERSION=$PREVIOUS_VERSION in .env:
       https://zulip.readthedocs.io/projects/docker/en/latest/how-to/compose-upgrading.html#upgrading-postgresql
       https://zulip.readthedocs.io/projects/docker/en/latest/how-to/helm-upgrading.html#upgrading-postgresql
 

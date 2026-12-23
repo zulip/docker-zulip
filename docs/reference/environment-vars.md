@@ -26,8 +26,8 @@ mapped to Zulip secrets, in `/etc/zulip/zulip-secrets.conf`.
 On startup, the container refuses to run against a database which has
 never been set up if its `/data` volume has been used before. That
 combination means that an existing deployment has lost its database,
-which most often happens when a release which changes the PostgreSQL
-version is started without moving the data to the new version first.
+which most often happens when the PostgreSQL version is changed
+without moving the data to the new version first.
 Starting anyway would set Zulip up as a fresh install.
 
 The container cannot see the old database, so it goes by what is in

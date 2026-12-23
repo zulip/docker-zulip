@@ -71,25 +71,26 @@ flow.
    docker compose up -d
    ```
 
-   :::{warning}
-   If the release changes the version of PostgreSQL, do not run
-   `docker compose up -d`; follow {ref}`compose-upgrading-postgresql`
-   instead.
-   :::
+   This does not change the version of PostgreSQL, which you
+   {ref}`upgrade separately <compose-upgrading-postgresql>`.
 
 (compose-upgrading-postgresql)=
 
 ## Upgrading PostgreSQL
 
-The `database` service in `compose.yaml` has moved from PostgreSQL 14,
-which is no longer supported by the PostgreSQL project, to
-PostgreSQL 18. PostgreSQL cannot read the data directory of a
-different major version, so the data has to be dumped from the old
-version and loaded into the new one. The `upgrade-postgresql` script
-in this repository does that, copying the data into a new Docker
-volume (`postgresql-18`) and leaving the old one untouched. The image
-has moved as well, from `zulip/zulip-postgresql` on Docker Hub to
-`ghcr.io/zulip/zulip-postgresql`.
+The `database` service runs PostgreSQL 14, unless you select
+PostgreSQL 18 with `ZULIP_POSTGRESQL_VERSION`. PostgreSQL 14 reached its
+end of life in November 2026, and gets no more security fixes. We
+recommend that you upgrade to PostgreSQL 18 soon; you can do so at any
+time, together with an upgrade of Zulip or on its own.
+
+PostgreSQL cannot read the data directory of a different major
+version, so the data has to be dumped from the old version and loaded
+into the new one. The `upgrade-postgresql` script in this repository
+does that, copying the data into a new Docker volume (`postgresql-18`)
+and leaving the old one (`postgresql-14`) untouched. The image comes
+from a different place as well: `ghcr.io/zulip/zulip-postgresql`
+rather than `zulip/zulip-postgresql` on Docker Hub.
 
 This is only needed for a new major version of PostgreSQL. Minor
 releases (18.7 to 18.8, for example) need no extra step: the
@@ -98,33 +99,30 @@ the newest minor release, and the usual `docker compose pull` and
 `docker compose up -d` move the `database` service to it, on the same
 volume.
 
-:::{warning}
-Starting the new release with `docker compose up -d` before running
-`upgrade-postgresql` starts PostgreSQL 18 on a new, empty volume. Zulip
-then refuses to start, with an error which points here, rather than
-set itself up as a fresh installation with no organizations. Your data
-is still in the old volume; see
-{ref}`compose-upgrading-postgresql-empty` to recover.
-:::
+Zulip is offline from when the script stops it until the last step
+completes; the time this takes grows with the size of your database.
 
-To check whether the release you have checked out changes the
-PostgreSQL version, compare the image in the configuration with the
-one your `database` container is running:
+1. Back up, as in the first step of
+   [upgrading to a release](#upgrading-to-a-release). If you are
+   upgrading Zulip at the same time, check out the release, as in the
+   second step.
 
-```bash
-docker compose config --images database
-docker compose images database
-```
+1. Select PostgreSQL 18, by adding this line to the file named `.env`
+   next to `compose.yaml`; create the file if you do not have one:
 
-If they differ, upgrade as follows. Zulip is offline from when the
-script stops it until the last step completes; the time this takes
-grows with the size of your database.
+   ```
+   ZULIP_POSTGRESQL_VERSION=18
+   ```
 
-1. Back up, and check out the release, as in the first two steps of
-   [upgrading to a release](#upgrading-to-a-release).
+   :::{warning}
+   Do not run `docker compose up -d` at this point. It would start
+   PostgreSQL 18 on a new, empty volume. Zulip then refuses to start,
+   with an error which points here, rather than set itself up as a
+   fresh installation with no organizations. Your data is still in the
+   old volume; see {ref}`compose-upgrading-postgresql-empty`.
+   :::
 
-1. Pull the new images, and run the script in place of
-   `docker compose up -d`:
+1. Pull the new image, and run the script:
 
    ```bash
    docker compose pull
@@ -132,8 +130,11 @@ grows with the size of your database.
    ```
 
    The script requires Docker Compose 2.1.1 or later. When it
-   finishes, Zulip is running the new release on the new version of
-   PostgreSQL.
+   finishes, Zulip is running on the new version of PostgreSQL.
+
+1. Leave the line in `.env`; it is what keeps Zulip on the new version.
+   18 is the only value which it takes. PostgreSQL 14 is selected by
+   leaving the line out, not by setting it to 14.
 
 1. Once you have verified that your data is intact, remove the old
    volume, whose name the script prints as its last line of output:
@@ -170,54 +171,36 @@ container, so it does not need to stay in the file.
 
 If the script fails, it leaves your existing data as it was, and
 removes the new volume (or asks you to empty the new directory). To go
-back to the release you were running, check it out again and run
-`docker compose up -d`.
-
-### Postponing the PostgreSQL upgrade
-
-To take a release without upgrading PostgreSQL yet, keep the
-`database` service on its current version and volume in your
-`compose.override.yaml`:
-
-```yaml
-services:
-  database:
-    image: "zulip/zulip-postgresql:14"
-    volumes: !override
-      - "postgresql-14:/var/lib/postgresql/data:rw"
-volumes:
-  postgresql-14:
-```
-
-When you are ready, remove those lines and run `./upgrade-postgresql`.
+back to PostgreSQL 14, remove the line from `.env` again, undo any change
+to `compose.override.yaml`, and run `docker compose up -d`.
 
 (compose-upgrading-postgresql-empty)=
 
-### Recovering from starting the new release without upgrading
+### Recovering from starting PostgreSQL 18 without upgrading
 
-If you ran `docker compose up -d` on the new release first, the
-`zulip` container exits with an error about an empty database, and
-your data is still in the old volume. Go back to the release you were
-running, which starts PostgreSQL on the old volume again:
+If you selected PostgreSQL 18 and ran `docker compose up -d` without the
+script, the `zulip` container exits with an error about an empty
+database, and your data is still in the old volume. Remove the
+`ZULIP_POSTGRESQL_VERSION` line from `.env`, which starts PostgreSQL 14
+on the old volume again:
 
 ```bash
-git checkout -B release <previous-release>
 docker compose up -d
 ```
 
-Then start the upgrade again from the top of this section. The volume
-which the new release created holds an empty database, which
-`upgrade-postgresql` loads your data into.
+Then start the upgrade again from the top of this section. The new
+volume holds an empty database, which `upgrade-postgresql` loads your
+data into.
 
 Zulip cannot see the old database, and recognizes an existing
 installation by its `/data` volume: a database backup, an uploaded
 file, or the marker which it leaves there once the database is set up;
 see {ref}`allow-empty-database`. A deployment with none of these (the
 automatic backups turned off, uploads stored elsewhere, and never
-started on a release which has this check) does start on the new
-release, as a fresh installation. It has then set up a new database
-in that volume. Remove the volume before you start the upgrade again,
-so that `upgrade-postgresql` has an empty one to load into:
+started on a release which has this check) does start on PostgreSQL 18,
+as a fresh installation. It has then set up a new database in that
+volume. Remove the volume before you start the upgrade again, so that
+`upgrade-postgresql` has an empty one to load into:
 
 ```bash
 docker volume ls --filter name=postgresql-18
@@ -229,8 +212,9 @@ docker volume rm <new-volume>
 After the upgrade, the old volume still holds your data as it was
 before. If your configuration points at it again, the `zulip`
 container exits with an error about the PostgreSQL version, rather
-than run without the messages which were sent since. Correct the
-configuration, and run `docker compose up -d`.
+than run without the messages which were sent since. The usual cause is
+that the `ZULIP_POSTGRESQL_VERSION` line is missing from `.env`; put it
+back, and run `docker compose up -d`.
 
 If you have moved your data to an older version of PostgreSQL on
 purpose, remove the file in which Zulip keeps track of the version

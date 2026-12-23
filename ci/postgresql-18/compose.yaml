@@ -1,0 +1,4 @@
+---
+# Starts on the default PostgreSQL version; test.sh then starts over.
+services:
+  zulip: {}

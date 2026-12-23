@@ -19,6 +19,18 @@
    starting template; future upgrades may add new commented-out
    options to it that you can copy across.
 
+1. Select PostgreSQL 18 for the new installation, by creating a file
+   named `.env` with this line:
+
+   ```
+   ZULIP_POSTGRESQL_VERSION=18
+   ```
+
+   Without this line, Zulip uses PostgreSQL 14, which the PostgreSQL
+   project no longer supports. It is only the default so that existing
+   installations can {ref}`upgrade <compose-upgrading-postgresql>` when
+   it suits them.
+
 1. Configure the server settings; see {doc}`compose-settings`.
 
 1. Configure {doc}`compose-ssl`.
