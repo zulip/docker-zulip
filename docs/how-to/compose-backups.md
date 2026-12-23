@@ -42,6 +42,10 @@ docker compose cp zulip:/data/backups/ ./backups/
 
 ## Restore from a backup
 
+On a new host, first set up `compose.override.yaml` and `.env` as they
+were on the old one; neither is part of the backup. In particular, if
+`.env` had `ZULIP_POSTGRESQL_VERSION` in it, the new one needs it too.
+
 With the stack stopped (or before bringing it up for the first time
 on this host), untar the backup volume into a fresh `zulip` named
 volume and restore the database from the dump inside it:

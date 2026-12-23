@@ -62,6 +62,18 @@ redis:
     # password: set-secure-password
 
 postgresql:
+  ## This selects PostgreSQL 18 for a new installation.  To move an existing one
+  ## from PostgreSQL 14, which is the default, its data has to be moved as well:
+  ##
+  ## --> https://zulip.readthedocs.io/projects/docker/en/latest/how-to/helm-upgrading.html#upgrading-postgresql
+  image:
+    registry: ghcr.io
+    tag: 18
+  primary:
+    containerSecurityContext:
+      runAsUser: 999
+      runAsGroup: 999
+    resourcesPreset: small
   auth:
     ## postgres admin user password
     # postgresPassword: set-secure-password

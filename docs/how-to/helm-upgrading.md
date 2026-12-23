@@ -44,30 +44,18 @@ helm upgrade zulip oci://ghcr.io/zulip/helm-charts/zulip \
 
 ## Upgrading PostgreSQL
 
-The bundled PostgreSQL subchart has moved from the
-`zulip/zulip-postgresql:14` image on Docker Hub to
-`ghcr.io/zulip/zulip-postgresql:18`, because PostgreSQL 14 is no
-longer supported by the PostgreSQL project. PostgreSQL cannot read the
-data directory of a different major version: after upgrading the
-chart, the PostgreSQL 18 pod will fail to start on a volume written by
-PostgreSQL 14, until the data has been moved by hand. Installations
-which set `postgresql.enabled: false` and use an external PostgreSQL
-server are not affected.
+The bundled PostgreSQL subchart runs PostgreSQL 14, unless you select
+PostgreSQL 18 in your values file. PostgreSQL 14 reached its end of life
+in November 2026, and gets no more security fixes. We recommend that you
+upgrade to PostgreSQL 18 soon; you can do so at any time, together with
+an upgrade of the chart or on its own. Installations which set
+`postgresql.enabled: false` and use an external PostgreSQL server are
+not affected.
 
-To upgrade the chart without upgrading PostgreSQL yet, pin the old
-image in your values file, along with the user which PostgreSQL runs
-as in it:
-
-```yaml
-postgresql:
-  image:
-    registry: docker.io
-    tag: 14
-  primary:
-    containerSecurityContext:
-      runAsUser: 70
-      runAsGroup: 70
-```
+PostgreSQL cannot read the data directory of a different major version:
+with the values below, but without moving the data by hand, the
+PostgreSQL 18 pod fails to start on the volume written by PostgreSQL 14.
+Your data is still in that volume; remove the values again to go back.
 
 To move to PostgreSQL 18, dump the database, replace the PostgreSQL
 volume with an empty one, and restore the dump. Zulip is offline from
@@ -92,10 +80,25 @@ the release is named `zulip`, as in {doc}`helm-getting-started`.
    kubectl delete pvc data-zulip-postgresql-0
    ```
 
-1. Upgrade the chart, without the pin on the PostgreSQL image if you
-   added one, and start PostgreSQL and Zulip again. Zulip refuses to
-   start on an empty database when `/data` holds backups, so allow it
-   to for the restore with {ref}`allow-empty-database`:
+1. Select PostgreSQL 18 in your values file. The image comes from a
+   different registry, runs PostgreSQL as a different user, and needs
+   more memory than the subchart's default limit:
+
+   ```yaml
+   postgresql:
+     image:
+       registry: ghcr.io
+       tag: 18
+     primary:
+       containerSecurityContext:
+         runAsUser: 999
+         runAsGroup: 999
+       resourcesPreset: small
+   ```
+
+1. Upgrade the chart, and start PostgreSQL and Zulip again. Zulip
+   refuses to start on an empty database when `/data` holds backups, so
+   allow it to for the restore with {ref}`allow-empty-database`:
 
    ```bash
    helm upgrade zulip oci://ghcr.io/zulip/helm-charts/zulip \

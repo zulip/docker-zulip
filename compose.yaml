@@ -1,7 +1,11 @@
 ---
 services:
   database:
-    image: "ghcr.io/zulip/zulip-postgresql:18"
+    # PostgreSQL 14 on Docker Hub, unless ZULIP_POSTGRESQL_VERSION=18
+    # is set in .env, which selects PostgreSQL 18 on GHCR.  Setting it
+    # does not move any data; an existing installation needs
+    # ./upgrade-postgresql as well.
+    image: "${ZULIP_POSTGRESQL_VERSION:+ghcr.io/}zulip/zulip-postgresql:${ZULIP_POSTGRESQL_VERSION:-14}"
     restart: unless-stopped
     secrets:
       - zulip__postgres_password
@@ -10,7 +14,10 @@ services:
       POSTGRES_USER: "zulip"
       POSTGRES_PASSWORD_FILE: /run/secrets/zulip__postgres_password
     volumes:
-      - "postgresql-18:/var/lib/postgresql:rw"
+      # postgresql-14:/var/lib/postgresql/data, or
+      # postgresql-18:/var/lib/postgresql, where PostgreSQL 18 images
+      # want their volume.
+      - "postgresql-${ZULIP_POSTGRESQL_VERSION:-14:/var/lib/postgresql/data}${ZULIP_POSTGRESQL_VERSION:+:/var/lib/postgresql}:rw"
     attach: false
   memcached:
     image: "memcached:alpine"
@@ -66,6 +73,11 @@ services:
   zulip:
     image: "ghcr.io/zulip/zulip-server:13.5-0"
     restart: unless-stopped
+    labels:
+      # Compose only replaces containers whose configuration changes.
+      # This has it replace this one along with the database, so that
+      # the checks of the database on startup see the new one.
+      com.zulip.postgresql-version: "${ZULIP_POSTGRESQL_VERSION:-14}"
     build:
       context: .
     ports:
@@ -107,6 +119,7 @@ services:
       - redis
 volumes:
   zulip:
+  postgresql-14:
   postgresql-18:
   rabbitmq:
   redis:

@@ -45,3 +45,10 @@ if "${docker[@]}" run --rm zulip app:restore "$first_backup"; then
     echo "FAIL: run --rm app:restore did not refuse against live stack"
     exit 1
 fi
+
+# A restore which fails is reported as a failure.
+"${docker[@]}" exec zulip sh -c "head -c 100000 '/data/backups/$first_backup' >/data/backups/truncated.sql"
+if "${docker[@]}" exec zulip /sbin/entrypoint.sh app:restore truncated.sql; then
+    echo "FAIL: app:restore of a truncated backup did not fail"
+    exit 1
+fi

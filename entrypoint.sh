@@ -524,10 +524,10 @@ waitingForDatabase() {
 }
 # A database which has never been migrated, next to a data directory
 # which has been used before, is an existing deployment which has lost
-# its database -- most likely by starting a release which changes the
-# PostgreSQL version without moving the data to it.  Migrating it
-# would bring Zulip up as a fresh install, which looks like data loss
-# and hides what happened; refuse, and say how to get the data back.
+# its database -- most likely by changing the PostgreSQL version
+# without moving the data to it.  Migrating it would bring Zulip up as
+# a fresh install, which looks like data loss and hides what happened;
+# refuse, and say how to get the data back.
 # `ALLOW_EMPTY_DATABASE=True` overrides.
 #
 # This container cannot see the old database, only its own data
@@ -570,8 +570,8 @@ ERROR: The database "$DB_NAME" on "$DB_HOST" is empty, but
 $EVIDENCE, so this is not a new installation.
 Refusing to start, since that would set Zulip up as a fresh install.
 
-  If you have upgraded to a release which changes the PostgreSQL version,
-  your data is still in the old PostgreSQL volume; move it across first:
+  If you have changed the PostgreSQL version, your data is still in the
+  old PostgreSQL volume; move it across first:
       https://zulip.readthedocs.io/projects/docker/en/latest/how-to/compose-upgrading.html#upgrading-postgresql
       https://zulip.readthedocs.io/projects/docker/en/latest/how-to/helm-upgrading.html#upgrading-postgresql
 
@@ -579,6 +579,55 @@ Refusing to start, since that would set Zulip up as a fresh install.
       https://zulip.readthedocs.io/projects/docker/en/latest/reference/app-commands.html#app-restore
 
   To start with an empty database anyway, set ALLOW_EMPTY_DATABASE=True.
+EOF
+    exit 1
+}
+# Prints the major version of the PostgreSQL server, e.g. "18".
+postgresqlVersion() {
+    local DB_HOST
+    DB_HOST=$(su zulip -c "/home/zulip/deployments/current/scripts/get-django-setting REMOTE_POSTGRES_HOST")
+    local DB_PORT
+    DB_PORT=$(su zulip -c "/home/zulip/deployments/current/scripts/get-django-setting REMOTE_POSTGRES_PORT")
+    local DB_USER
+    DB_USER=$(crudini --get /etc/zulip/zulip.conf postgresql database_user 2>/dev/null || echo zulip)
+    local DB_NAME
+    DB_NAME=$(crudini --get /etc/zulip/zulip.conf postgresql database_name 2>/dev/null || echo zulip)
+    local PGPASSWORD
+    PGPASSWORD="$(crudini --get /etc/zulip/zulip-secrets.conf secrets postgres_password)"
+    local VERSION_NUM
+    VERSION_NUM=$(PGPASSWORD="$PGPASSWORD" psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -tAc "SHOW server_version_num")
+    echo $((VERSION_NUM / 10000))
+}
+# Moving to a new PostgreSQL version leaves the old database behind,
+# and a configuration which still, or again, points at it would start
+# Zulip without anything from after the move.  That looks like data
+# loss, and new messages would end up in the wrong database; refuse.
+# The version which this data directory was last used with is in the
+# marker which initialConfiguration leaves.
+refuseOlderDatabase() {
+    local PREVIOUS_VERSION
+    PREVIOUS_VERSION=$(cat "$DATA_DIR/.database-initialized" 2>/dev/null || true)
+    if ! [[ "$PREVIOUS_VERSION" =~ ^[0-9]+$ ]]; then
+        return 0
+    fi
+    local VERSION
+    VERSION=$(postgresqlVersion)
+    if [ "$VERSION" -ge "$PREVIOUS_VERSION" ]; then
+        return 0
+    fi
+    cat >&2 <<EOF
+ERROR: The database is on PostgreSQL $VERSION, but this installation has
+been running on PostgreSQL $PREVIOUS_VERSION.
+Refusing to start, since this is most likely the old database from
+before the move, which has none of the messages sent since.
+
+  Check the PostgreSQL version which your configuration asks for; with
+  Docker Compose, that is ZULIP_POSTGRESQL_VERSION=$PREVIOUS_VERSION in .env:
+      https://zulip.readthedocs.io/projects/docker/en/latest/how-to/compose-upgrading.html#upgrading-postgresql
+      https://zulip.readthedocs.io/projects/docker/en/latest/how-to/helm-upgrading.html#upgrading-postgresql
+
+  If you have moved your data to PostgreSQL $VERSION on purpose, remove
+  "$DATA_DIR/.database-initialized", and start again.
 EOF
     exit 1
 }
@@ -700,8 +749,11 @@ initialConfiguration() {
     bootstrapEnvironment
     waitingForDatabase
     refuseEmptyDatabase
+    refuseOlderDatabase
     zulipMigration
-    touch "$DATA_DIR/.database-initialized"
+    local POSTGRESQL_VERSION
+    POSTGRESQL_VERSION=$(postgresqlVersion)
+    echo "$POSTGRESQL_VERSION" >"$DATA_DIR/.database-initialized"
     runPostSetupScripts
     echo "=== End Initial Configuration Phase ==="
 }
@@ -842,7 +894,27 @@ EOF
         fi
     fi
 
-    PGPASSWORD="$PGPASSWORD" pg_restore -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" --clean --if-exists "$DATA_DIR/backups/$BACKUP_FILE"
+    # pg_restore 17 and later sets transaction_timeout, which servers
+    # before PostgreSQL 17 do not have.  It ignores the error and
+    # restores everything, but then exits with a failure.  Accept that
+    # one error, if it is the only one.
+    local RESTORE_STATUS=0
+    local RESTORE_ERRORS
+    RESTORE_ERRORS=$(mktemp)
+    PGPASSWORD="$PGPASSWORD" pg_restore -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" --clean --if-exists "$DATA_DIR/backups/$BACKUP_FILE" \
+        2>"$RESTORE_ERRORS" || RESTORE_STATUS=$?
+    if [ "$RESTORE_STATUS" -ne 0 ] \
+        && grep -q 'unrecognized configuration parameter "transaction_timeout"' "$RESTORE_ERRORS" \
+        && grep -q 'errors ignored on restore: 1$' "$RESTORE_ERRORS"; then
+        RESTORE_STATUS=0
+    else
+        cat "$RESTORE_ERRORS" >&2
+    fi
+    rm "$RESTORE_ERRORS"
+    if [ "$RESTORE_STATUS" -ne 0 ]; then
+        echo "Restore process failed. Exiting."
+        exit 1
+    fi
 
     echo "Restore process succeeded. Exiting."
     exit 0

@@ -39,6 +39,26 @@
        password: "replace-with-secure-password"
    ```
 
+   For a new installation, also select PostgreSQL 18, by adding these
+   values under `postgresql`:
+
+   ```yaml
+   postgresql:
+     image:
+       registry: ghcr.io
+       tag: 18
+     primary:
+       containerSecurityContext:
+         runAsUser: 999
+         runAsGroup: 999
+       resourcesPreset: small
+   ```
+
+   Without them, the chart installs PostgreSQL 14, which the PostgreSQL
+   project no longer supports. It is only the default so that existing
+   installations can {ref}`upgrade <helm-upgrading-postgresql>` when it
+   suits them.
+
    See {doc}`helm-settings` for more configuration options, and
    [`values-local.yaml.example`](https://github.com/zulip/docker-zulip/blob/main/helm/zulip/values-local.yaml.example)
    for a starting template.

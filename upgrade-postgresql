@@ -5,9 +5,8 @@ set -o pipefail
 # Copies the data of the "database" service into the PostgreSQL
 # version which the Docker Compose configuration asks for, and then
 # starts Zulip on it.  Run this in place of `docker compose up`, after
-# checking out a docker-zulip release which changes the PostgreSQL
-# version.  The data is copied into a new volume; the old volume is
-# left untouched.
+# setting ZULIP_POSTGRESQL_VERSION in .env.  The data is copied into a
+# new volume; the old volume is left untouched.
 
 # Require docker compose 2.1.1 or higher, for `docker compose up --wait`
 docker_compose_version=$(docker compose version --short)
@@ -65,8 +64,8 @@ new_version=$(postgresql_version "$new_image")
 old_container=$(docker compose ps --all --quiet database)
 if [ "$(echo "$old_container" | grep -c .)" -ne 1 ]; then
     echo "Expected exactly one existing database container."
-    echo "Check out the docker-zulip release you are upgrading from, run"
-    echo "'docker compose up -d', and then start this upgrade again."
+    echo "Remove ZULIP_POSTGRESQL_VERSION from .env, run 'docker compose up -d',"
+    echo "and then start this upgrade again."
     exit 1
 fi
 old_image=$(docker inspect "$old_container" --format '{{.Config.Image}}')
@@ -75,6 +74,9 @@ old_volume=$(data_volume "$old_container")
 
 if [ "$old_version" -ge "$new_version" ]; then
     echo "The database is already on PostgreSQL $old_version; nothing to upgrade to $new_version."
+    if [ "$new_version" -lt 18 ]; then
+        echo "To upgrade to PostgreSQL 18, set ZULIP_POSTGRESQL_VERSION=18 in .env first."
+    fi
     exit 1
 fi
 
@@ -95,7 +97,7 @@ cleanup() {
         echo "Empty the directory $new_volume before running this script again."
     fi
     echo "The upgrade to PostgreSQL $new_version did not complete; your PostgreSQL $old_version data is unchanged."
-    echo "To go back, check out the docker-zulip release you were running, and run 'docker compose up -d'."
+    echo "To go back, remove ZULIP_POSTGRESQL_VERSION from .env, and run 'docker compose up -d'."
 }
 trap cleanup EXIT
 wait_for_postgresql "$new_container"
