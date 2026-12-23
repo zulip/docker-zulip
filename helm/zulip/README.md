@@ -81,13 +81,11 @@ for details.
 | postgresql.auth.database                                           | string | `"zulip"`                      |             |
 | postgresql.auth.username                                           | string | `"zulip"`                      |             |
 | postgresql.enabled                                                 | bool   | `true`                         |             |
-| postgresql.image.registry                                          | string | `"ghcr.io"`                    |             |
 | postgresql.image.repository                                        | string | `"zulip/zulip-postgresql"`     |             |
-| postgresql.image.tag                                               | int    | `18`                           |             |
+| postgresql.image.tag                                               | int    | `14`                           |             |
 | postgresql.primary.containerSecurityContext.readOnlyRootFilesystem | bool   | `false`                        |             |
-| postgresql.primary.containerSecurityContext.runAsGroup             | int    | `999`                          |             |
-| postgresql.primary.containerSecurityContext.runAsUser              | int    | `999`                          |             |
-| postgresql.primary.resourcesPreset                                 | string | `"small"`                      |             |
+| postgresql.primary.containerSecurityContext.runAsGroup             | int    | `70`                           |             |
+| postgresql.primary.containerSecurityContext.runAsUser              | int    | `70`                           |             |
 | rabbitmq.auth.username                                             | string | `"zulip"`                      |             |
 | rabbitmq.enabled                                                   | bool   | `true`                         |             |
 | rabbitmq.image.repository                                          | string | `"bitnamilegacy/rabbitmq"`     |             |

@@ -1,0 +1,37 @@
+suite: PostgreSQL version
+##
+## The image, the user which PostgreSQL runs as in it, and the memory
+## which it needs have to change together.
+templates:
+  - charts/postgresql/templates/primary/statefulset.yaml
+tests:
+  - it: runs PostgreSQL 14 by default
+    values:
+      - ../ci/simple-values.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: registry-1.docker.io/zulip/zulip-postgresql:14
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.runAsUser
+          value: 70
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.runAsGroup
+          value: 70
+
+  - it: runs PostgreSQL 18 with the documented values
+    values:
+      - ../ci/postgresql-18-values.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/zulip/zulip-postgresql:18
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.runAsUser
+          value: 999
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.runAsGroup
+          value: 999
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: 768Mi
